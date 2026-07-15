@@ -1,7 +1,120 @@
-== Meeting minutes model
+= Meeting minutes model
 
-This repository provides a data model for meeting minutes
-based on BS 0:2006, 7.6.
+== Purpose
 
-We probably want to integrate this model with the Resolution model
-in metanorma/resolution-model.
+This repository holds a LutaML information model for *meeting
+minutes* — the formal record produced by a committee sitting. It is
+based on BS 0:2006 §7.6 (the BSI standard governing committee
+minutes).
+
+The model captures the eight categories that BS 0:2006 requires
+every formally constituted BSI committee meeting to minute:
+
+a) the time, date and place of the meeting;
+b) the organizations represented at the meeting;
+c) the organizations registered as members but not represented at
+   the meeting;
+d) any changes to the constitution of the committee since the last
+   meeting;
+e) any declared conflicts of interest;
+f) any declarations of Intellectual Property Rights (IPR) for
+   published standards and work in progress;
+g) decisions, outcomes and actions agreed at the meeting; and
+h) any specific statement or standpoint requested to be recorded by
+   an individual member.
+
+These concepts are universal across standards bodies — ISO, IEC,
+BIPM, IETF all track the same information. The model is deliberately
+minimal so it can be embedded into larger meeting, resolution, or
+committee-management systems.
+
+
+== Canonical model
+
+The canonical LutaML UML definition lives in
+link:meeting-minutes.lutaml[]. One file, organised by concern:
+
+[cols="1,3"]
+|===
+| Class | Concept
+
+| `MeetingMinutes`
+| One sitting: when (scheduled + occurred), where, who (represented
+  + registered-not-present), declarations, and per-topic minutes.
+
+| `MeetingTopicMinutes`
+| One agenda topic's minutes entry: title, description, and the
+  statements made on it.
+
+| `Declaration`
+| A declaration by one or more members. `kind` discriminates
+  `conflict_of_interest` (§7.6 e) and `ipr` (§7.6 f); IPR
+  declarations carry typed `iprSubjectRef` + `iprTargetRef`.
+
+| `Statement`
+| A remark by one or more members. `kind` discriminates `statement`
+  (general remark), `comment`, and `standpoint` (§7.6 h).
+
+| `Decision` / `Outcome` / `Action`
+| The three §7.6 g outcome flavours — formal decisions, other
+  outcomes, and follow-on actions.
+|===
+
+
+== Localization
+
+Every translatable text field is `LocalizedString[0..*]` — one
+entry per ISO 24229 spelling/conversion system code. This matches
+the convention used by the canonical edoxen-model (see
+`models/localized_string.lutaml` there).
+
+`spelling` accepts ISO 24229 *spelling-system codes*
+(`{lang}-{script}[-{country}][-{extension}]`, e.g. `eng`,
+`zho-Hans`, `ind-Latn-pre1972`) AND *conversion-system codes*
+(`{authority}:{source-spelling}:{target-spelling}:{identifying}`,
+e.g. `acadsin:zho-Hani:Latn:2002`, `UN:ara-Arab:Latn:2017`).
+
+Single-language data uses the same `[{ spelling, value }]` shape as
+multi-language data — there is no scalar shorthand.
+
+
+== Relationship to edoxen-model
+
+The edoxen-model repository (`../edoxen-model/`) is the canonical,
+generic information model for meetings, agendas, motions, votings,
+and decisions. This `meeting-minutes-model` is a *focused subset*
+that captures the BS 0:2006 §7.6 minutes-specific concepts.
+
+It reuses edoxen-model's supporting types — `LocalizedString`,
+`LocalizedName`, `Name`, `Contact`, `Person`, `MeetingExtension`,
+`ExtensionAttribute`, `EntityRef` — mirroring the definitions in
+`../edoxen-model/models/` so this model can be embedded inside an
+edoxen dataset without shape conversion.
+
+It also adopts three edoxen-model conventions:
+
+[arabic]
+. **Per-field localization.** Each translatable field carries its
+   own language tags via `LocalizedString` (one entry per ISO 24229
+   spelling). No separate `Localization[]` collection.
+. **`kind` discriminators.** `Declaration` and `Statement` use a
+   closed enum (`DeclarationKind`, `StatementKind`) to separate
+   BS 0:2006 flavours instead of one subclass per flavour. Adding
+   a new flavour is a one-line enum extension (OCP).
+. **Profile mechanism.** Every entity carries an
+   `extensions: MeetingExtension[0..*]` slot for body-specific
+   structured data (ISO 8601-2 §15). The core stays generic.
+
+Adopters who need the full meeting/agenda/decision/voting vocabulary
+should use edoxen-model directly; this model exists to document the
+minutes-specific subset that BS 0:2006 §7.6 mandates.
+
+
+== References
+
+* BS 0:2006 §7.6 — source standard for the eight minutes categories.
+* ISO 24229 — spelling/conversion system codes used by
+  `LocalizedString.spelling` and `LocalizedName.spelling`.
+* ISO 8601-2 §15 — profile mechanism realised by
+  `MeetingExtension`.
+* VCARD (RFC 6350) — N + FN structure used by `Name`.
