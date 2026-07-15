@@ -12,163 +12,322 @@ g) decisions, outcomes and actions agreed at the meeting; and
 h) any specific statement or standpoint requested to be recorded by an individual member.
 *|
 
+// This model captures the meeting-minutes concepts mandated by
+// BS 0:2006 §7.6. It follows the same conventions as the canonical
+// edoxen-model (../edoxen-model/):
+//
+//   * every translatable String field is `LocalizedString[0..*]`,
+//     one entry per ISO 24229 spelling/conversion system code;
+//   * every translatable Name field is `LocalizedName[0..*]`;
+//   * every entity carries an `extensions: MeetingExtension[0..*]`
+//     slot for profile-specific data (ISO 8601-2 §15);
+//   * `EntityRef` replaces bare-String cross-entity references;
+//   * `kind` discriminators on Declaration and Statement replace
+//     the subclass-per-flavour pattern — adding a flavour is now a
+//     one-line enum extension, not a new class (OCP).
+//
+// The supporting types below mirror ../edoxen-model/models/ so this
+// model can be embedded inside an edoxen dataset without shape
+// conversion.
+
+
+// --- Supporting types (mirror ../edoxen-model/models/) ---
+
+class LocalizedString {
+  definition {
+    One language-specific value of a translatable String field.
+    `spelling` is an ISO 24229 spelling/conversion system code:
+    a spelling-system code (`{lang}-{script}[-{country}][-{extension}]`,
+    e.g. `eng`, `zho-Hans`, `ind-Latn-pre1972`) or a conversion-system
+    code (`{authority}:{source-spelling}:{target-spelling}:{identifying}`,
+    e.g. `acadsin:zho-Hani:Latn:2002`, `UN:ara-Arab:Latn:2017`).
+    Always verbose — single-language data uses the same
+    `[{ spelling, value }]` shape as multi-language data.
+  }
+  spelling: String
+  value: String
+  extensions: MeetingExtension[0..*]
+}
+
+class LocalizedName {
+  definition {
+    One language-specific value of a translatable Name field.
+    Mirrors LocalizedString but carries a structured Name value
+    rather than a plain String. Use case: a single Contact known by
+    different names in different languages — `张建方` (zho-Hans) and
+    `Jianfang Zhang` (acadsin:zho-Hani:Latn:2002 Pinyin romanization)
+    are the same person.
+  }
+  spelling: String
+  value: Name
+  extensions: MeetingExtension[0..*]
+}
+
+class Name {
+  definition {
+    Structured personal/organisational name. VCARD conventions
+    (RFC 6350): `formatted` is the pre-built display string (FN);
+    the structured components (N) are stored separately for sorting,
+    indexing, or locale-aware rendering.
+  }
+  formatted: String
+  family: String
+  given: String
+  additional: String
+  prefix: String
+  suffix: String
+  extensions: MeetingExtension[0..*]
+}
+
+class MeetingExtension {
+  definition {
+    Profile mechanism (ISO 8601-2 §15). Every entity carries an
+    `extensions[0..*]` slot. Adopters register a profile namespace
+    (e.g. `legco`, `us-congress`, `ietf`) and define `kind` values
+    within it; the core stays generic.
+  }
+  profile: String
+  kind: String
+  ref: String
+  attributes: ExtensionAttribute[0..*]
+}
+
+class ExtensionAttribute {
+  definition {
+    Polymorphic key/value pair carried inside a MeetingExtension.
+    Consumers don't have to re-parse — value type is implied by the
+    profile's vocabulary.
+  }
+  key: String
+  value: String
+}
+
+class Contact {
+  definition {
+    VCARD-like abstract contact — an organization, department,
+    role, or individual. Replaces the older `MeetingMember` marker
+    class. Three-tier entity resolution: `ref` set → resolve from
+    a global registry by URN; `localRef` set → resolve from a
+    document-scoped collection by `urn`; both nil → inline data.
+    When either `ref` or `localRef` is set, other fields are ignored.
+  }
+  ref: String
+  localRef: String
+  urn: String
+  name: LocalizedName[0..*]
+  kind: String
+  role: String
+  title: LocalizedString[0..*]
+  affiliation: LocalizedString[0..*]
+  extensions: MeetingExtension[0..*]
+}
+
+class Person < Contact {
+  definition {
+    A Contact that is specifically an individual human. Inherits
+    name/kind/role/title/affiliation/extensions from Contact.
+    Used for the `party` of Statements and Declarations — the
+    people who made the remark or declaration.
+  }
+}
+
+class EntityRef {
+  definition {
+    Typed cross-reference between entities. Exactly one of `urn`,
+    `identifier`, or `localRef` should be set. Optional `kind` /
+    `role` / `note` carry the reference's purpose within its profile.
+  }
+  urn: String
+  identifier: String
+  localRef: String
+  kind: String
+  role: String
+  note: String
+}
+
+
+// --- Enums ---
+
+enum DeclarationKind {
+  conflict_of_interest
+  ipr
+}
+
+enum StatementKind {
+  statement
+  comment
+  standpoint
+}
+
+
+// --- BS 0:2006 §7.6 meeting-minutes domain types ---
 
 class MeetingMinutes {
   definition {
-    An instance of a meeting.
+    An instance of a meeting, minuted per BS 0:2006 §7.6.
   }
 
-  +scheduledDateTime: DateTimeRange {
+  scheduledDateTime: DateTimeRange {
     definition {
-      Scheduled beginning and ending date time of the meeting.
-    }
-  }
-  +occurredDateTime: DateTimeRange {
-    definition {
-      Actual beginning and ending date time of the meeting.
+      Scheduled beginning and ending date time of the meeting
+      (BS 0:2006 §7.6 a).
     }
   }
 
-  +place: String {
+  occurredDateTime: DateTimeRange {
     definition {
-      Location of the meeting.
+      Actual beginning and ending date time of the meeting
+      (BS 0:2006 §7.6 a).
     }
   }
 
-  +represented: MeetingMember[0..*] {
+  place: LocalizedString[0..*] {
     definition {
-      The organizations represented at the meeting.
+      Location of the meeting (BS 0:2006 §7.6 a).
     }
   }
 
-  +registeredNotPresent: MeetingMember[0..*] {
+  represented: Contact[0..*] {
     definition {
-      The organizations registered as members but not represented at
-      the meeting.
+      The organizations represented at the meeting
+      (BS 0:2006 §7.6 b).
     }
   }
 
-  +declarations: IprDeclaration[0..*] {
+  registeredNotPresent: Contact[0..*] {
+    definition {
+      The organizations registered as members but not represented
+      at the meeting (BS 0:2006 §7.6 c).
+    }
+  }
+
+  declarations: Declaration[0..*] {
     definition {
       Any declarations against published standards and
-      work in progress, including:
+      work in progress (BS 0:2006 §7.6 e + f), including:
 
       * conflicts of interest;
       * Intellectual Property Rights (IPR).
     }
   }
 
-  +topicsMinutes: MeetingTopicMinutes[0..*] {
+  topicsMinutes: MeetingTopicMinutes[0..*] {
     definition {
       Meeting topics discussed at the meeting and their
-      outcomes.
+      outcomes (BS 0:2006 §7.6 g + h).
     }
   }
 
+  extensions: MeetingExtension[0..*]
 }
 
 class MeetingTopicMinutes {
   definition {
-    A meeting topic to discuss.
+    A meeting topic to discuss, with the minutes recorded for it.
   }
 
-  +title: String[0..1] {
-    A summary of the topic to discuss.
+  title: LocalizedString[0..*] {
+    definition {
+      A summary of the topic to discuss.
+    }
   }
 
-  +description: String {
-    Details of the topic to discuss. This may be rich-text.
+  description: LocalizedString[0..*] {
+    definition {
+      Details of the topic to discuss. This may be rich-text.
+    }
   }
 
-  +statements: Statement[0..*] {
-    Statements or standpoints made by commenters on the topic.
+  statements: Statement[0..*] {
+    definition {
+      Statements or standpoints made by members on the topic
+      (BS 0:2006 §7.6 h).
+    }
   }
-}
 
-class MeetingMember {
-  definition {
-    An organization or an individual who attended the meeting.
-  }
+  extensions: MeetingExtension[0..*]
 }
 
 class Declaration {
   definition {
-    A declaration statement made by one or more meeting members.
+    A formal declaration made by one or more meeting members.
+    The `kind` discriminator separates the two BS 0:2006 §7.6
+    declaration types: `conflict_of_interest` (e) and `ipr` (f).
+    The IPR-specific fields `iprSubjectRef` and `iprTargetRef` are
+    populated only when `kind == "ipr"`. Adding a new kind is a
+    one-line enum extension; the Declaration model itself never
+    needs to change (OCP).
   }
-  +party: MeetingMember[0..*]
-}
-
-class ConflictDeclaration > Declaration {
-  definition {
-    Declaration of a conflict of interest on a target.
-  }
-  +description: String {
+  kind: DeclarationKind
+  description: LocalizedString[0..*] {
     definition {
-      Description of the conflict of interest.
+      Description of the conflict of interest, or of how the IPR
+      subject applies to the target.
     }
   }
-}
-
-class IprDeclaration > Declaration {
-  definition {
-    IPR declaration on a target.
-  }
-
-  +description: String {
+  party: Person[0..*] {
     definition {
-      Description on how the IPR subject applies to the target.
+      The member(s) who made the declaration.
     }
   }
-  +iprSubject: String {
+  iprSubjectRef: EntityRef {
     definition {
-      Reference to the IPR item that applies to the target.
+      IPR-specific. Reference to the IPR item that applies (e.g. a
+      specific patent). Populated only when kind == "ipr".
     }
   }
-  +iprTarget: String {
+  iprTargetRef: EntityRef {
     definition {
-      Reference to the published standard or work in progress
-      that the IPR declaration applies to.
+      IPR-specific. Reference to the published standard or work in
+      progress that the IPR declaration applies to. Populated only
+      when kind == "ipr".
     }
   }
-}
-
-class Decision {
-  definition {
-    A decision made in the meeting.
-  }
-  +description: String
-}
-
-class Outcome {
-  definition {
-    An outcome of the meeting.
-  }
-  +description: String
-}
-
-class Action {
-  definition {
-    An action agreed upon in the meeting.
-  }
-  +description: String
+  extensions: MeetingExtension[0..*]
 }
 
 class Statement {
   definition {
-    A statement made in a meeting by one or more members.
+    A statement made in a meeting by one or more members. The
+    `kind` discriminator separates the three BS 0:2006 §7.6
+    statement types: `statement` (general remark), `comment`
+    (sub-type), and `standpoint` (a member's position on the
+    topic). Adding a new kind is a one-line enum extension (OCP).
   }
-  +description: String
-  +party: MeetingMember[0..*]
+  kind: StatementKind
+  description: LocalizedString[0..*] {
+    definition {
+      The remark, comment, or standpoint being recorded.
+    }
+  }
+  party: Person[0..*] {
+    definition {
+      The member(s) who made the statement.
+    }
+  }
+  extensions: MeetingExtension[0..*]
 }
 
-class Comment > Statement {
+class Decision {
   definition {
-    A comment made in a meeting by one or more members.
+    A decision made in the meeting (BS 0:2006 §7.6 g).
   }
+  description: LocalizedString[0..*]
+  extensions: MeetingExtension[0..*]
 }
 
-class Standpoint > Statement {
+class Outcome {
   definition {
-    A standpoint made in a meeting by one or more members.
+    An outcome of the meeting (BS 0:2006 §7.6 g).
   }
+  description: LocalizedString[0..*]
+  extensions: MeetingExtension[0..*]
+}
+
+class Action {
+  definition {
+    An action agreed upon in the meeting (BS 0:2006 §7.6 g).
+  }
+  description: LocalizedString[0..*]
+  extensions: MeetingExtension[0..*]
 }
